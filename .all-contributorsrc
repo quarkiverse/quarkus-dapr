@@ -80,6 +80,15 @@
       "contributions": [
         "code"
       ]
+    },
+    {
+      "login": "matheuslealpa",
+      "name": "Matheus Leal",
+      "avatar_url": "https://avatars.githubusercontent.com/u/67801651?v=4",
+      "profile": "https://github.com/matheuslealpa",
+      "contributions": [
+        "doc"
+      ]
     }
   ],
   "contributorsPerLine": 7,
