@@ -87,6 +87,16 @@ public class DaprRuntime {
         }
     }
 
+    /**
+     * Removes all the subscribed topics.
+     * <p>
+     * The subscriptions are registered again each time the application starts, so they are cleared when it stops:
+     * otherwise, the ones removed or renamed during a live reload would still be advertised to the sidecar.
+     */
+    public synchronized void clearSubscribedTopics() {
+        subscriptionBuilders.clear();
+    }
+
     public synchronized DaprTopicSubscription[] listSubscribedTopics() {
         List<DaprTopicSubscription> values = subscriptionBuilders.values().stream()
                 .map(b -> b.build()).collect(Collectors.toList());
