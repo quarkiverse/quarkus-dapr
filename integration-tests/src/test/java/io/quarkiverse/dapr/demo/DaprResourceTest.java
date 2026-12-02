@@ -9,7 +9,6 @@ import static org.hamcrest.Matchers.is;
 import java.time.OffsetDateTime;
 import java.util.List;
 
-import jakarta.inject.Inject;
 import jakarta.ws.rs.core.MediaType;
 
 import org.junit.jupiter.api.Test;
@@ -22,8 +21,8 @@ import io.quarkus.test.junit.QuarkusTest;
 @QuarkusTest
 public class DaprResourceTest {
 
-    @Inject
-    ObjectMapper objectMapper;
+    // Not injected: the test is also run by DaprResourceIT, and @QuarkusIntegrationTest does not support injection.
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
     public void testHelloEndpoint() {
