@@ -3,6 +3,7 @@ package io.quarkiverse.dapr.runtime;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
 import jakarta.interceptor.Interceptor;
@@ -52,6 +53,17 @@ public class DaprProducer {
     @Unremovable
     public DaprWorkflowClient getDaprWorkflowClient(Properties properties) {
         return new DaprWorkflowClient(properties);
+    }
+
+    /**
+     * Closes the client, and its gRPC channel, when the application stops, including on live reload.
+     */
+    void closeDaprWorkflowClient(@Disposes DaprWorkflowClient client) {
+        try {
+            client.close();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Produces
