@@ -25,7 +25,7 @@ import io.dapr.client.DaprClient;
 import io.dapr.client.domain.HttpExtension;
 import io.dapr.config.Properties;
 import io.quarkiverse.dapr.core.SyncDaprClient;
-import io.quarkus.test.QuarkusUnitTest;
+import io.quarkus.test.QuarkusExtensionTest;
 
 public class DaprRuntimeConfigTest {
 
@@ -33,7 +33,7 @@ public class DaprRuntimeConfigTest {
     private static final String API_TOKEN = "my-token";
 
     @RegisterExtension
-    static final QuarkusUnitTest unitTest = new QuarkusUnitTest()
+    static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class))
             .overrideConfigKey("quarkus.dapr.devservices.enabled", "false")
             .overrideConfigKey("quarkus.dapr.sidecar-ip", "127.0.0.1")
