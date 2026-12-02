@@ -1,5 +1,5 @@
 name: quarkus-dapr
 title: Dapr
-version: dev
+version: 2.x
 nav:
   - modules/ROOT/nav.adoc
