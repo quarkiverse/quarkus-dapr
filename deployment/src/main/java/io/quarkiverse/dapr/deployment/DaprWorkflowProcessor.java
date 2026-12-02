@@ -27,7 +27,6 @@ import io.quarkus.deployment.annotations.Consume;
 import io.quarkus.deployment.annotations.ExecutionTime;
 import io.quarkus.deployment.annotations.Record;
 import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
-import io.quarkus.deployment.builditem.LaunchModeBuildItem;
 import io.quarkus.deployment.builditem.ShutdownContextBuildItem;
 
 public class DaprWorkflowProcessor {
@@ -130,14 +129,13 @@ public class DaprWorkflowProcessor {
     @Consume(SyntheticBeansRuntimeInitBuildItem.class)
     public void startWorkflowRuntime(List<WorkflowItemBuildItem> workflowItems,
             ShutdownContextBuildItem shutdownContext,
-            WorkflowRuntimeBuilderRecorder recorder,
-            LaunchModeBuildItem launchModeBuildItem) {
+            WorkflowRuntimeBuilderRecorder recorder) {
 
         if (workflowItems.isEmpty()) {
             return;
         }
 
-        recorder.startRuntime(shutdownContext, launchModeBuildItem.getLaunchMode().isDevOrTest());
+        recorder.startRuntime(shutdownContext);
     }
 
     @BuildStep
