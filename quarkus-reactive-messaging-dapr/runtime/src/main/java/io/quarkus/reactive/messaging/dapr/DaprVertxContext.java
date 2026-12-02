@@ -4,7 +4,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Supplier;
 
+import org.eclipse.microprofile.reactive.messaging.Message;
+
 import io.smallrye.common.vertx.VertxContext;
+import io.smallrye.reactive.messaging.providers.locals.LocalContextMetadata;
 import io.vertx.core.Context;
 import io.vertx.core.Vertx;
 
@@ -19,8 +22,22 @@ final class DaprVertxContext {
     private DaprVertxContext() {
     }
 
-    static Context capture() {
-        return VertxContext.createNewDuplicatedContext();
+    /**
+     * Returns the current duplicated context, creating one if the caller runs on a root context.
+     * Returns {@code null} when not called from a Vert.x thread.
+     */
+    static Context current() {
+        return VertxContext.getOrCreateDuplicatedContext();
+    }
+
+    /**
+     * Returns the context attached to the message (e.g. by an incoming connector) or, when absent,
+     * the current duplicated context.
+     */
+    static Context of(Message<?> message) {
+        return message.getMetadata(LocalContextMetadata.class)
+                .map(LocalContextMetadata::context)
+                .orElseGet(DaprVertxContext::current);
     }
 
     static void runOnContext(Context context, Runnable action) {

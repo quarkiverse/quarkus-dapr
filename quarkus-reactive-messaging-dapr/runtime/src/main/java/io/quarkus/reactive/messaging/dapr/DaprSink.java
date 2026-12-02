@@ -21,14 +21,18 @@ public class DaprSink {
         this.daprClient = daprClient;
         this.pubsubName = pubsubName;
         this.topic = topic;
-        subscriber = ReactiveStreams.<Message<?>> builder().flatMapCompletionStage(this::publish).ignore();
+        // flatMapCompletionStage does not accept null elements, so the stage completes with the message
+        // instead of Void: a null element would fail the stream and cancel the channel.
+        subscriber = ReactiveStreams.<Message<?>> builder()
+                .flatMapCompletionStage(message -> publish(message).thenApply(ignored -> message))
+                .ignore();
     }
 
     private CompletionStage<Void> publish(Message<?> message) {
-        // Duplicate the current Vert.x context (if any) so the client call and the resulting
-        // ack/nack are dispatched on the same context, regardless of the thread the Dapr client
-        // (OkHttp/gRPC) resumes on.
-        Context context = DaprVertxContext.capture();
+        // Use the context attached to the message (or the current duplicated one) so the resulting
+        // ack/nack is dispatched on the message's context, regardless of the thread the Dapr client
+        // (OkHttp/gRPC) resumes on. The publication itself is asynchronous and never blocks the caller.
+        Context context = DaprVertxContext.of(message);
         return Uni.createFrom()
                 .completionStage(() -> daprClient.publishEvent(pubsubName, topic, message.getPayload()).toFuture())
                 .onItemOrFailure().transformToUni((unused, throwable) -> Uni.createFrom()

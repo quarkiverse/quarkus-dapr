@@ -1,29 +1,35 @@
 package io.quarkus.reactive.messaging.dapr;
 
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import org.eclipse.microprofile.reactive.messaging.Message;
+import org.eclipse.microprofile.reactive.messaging.Metadata;
 
+import io.smallrye.reactive.messaging.providers.locals.ContextAwareMessage;
+import io.smallrye.reactive.messaging.providers.locals.LocalContextMetadata;
 import io.vertx.core.Context;
 
-public class DaprMessage<T> implements Message<T> {
+public class DaprMessage<T> implements ContextAwareMessage<T> {
 
     private final T payload;
     private final Consumer<Throwable> failureHandler;
     private final Runnable successHandler;
-    private final Context context;
+    private final Metadata metadata;
 
-    DaprMessage(T payload, Runnable successHandler, Consumer<Throwable> failureHandler) {
+    DaprMessage(T payload, List<Object> metadata, Runnable successHandler, Consumer<Throwable> failureHandler) {
         this.payload = payload;
         this.successHandler = successHandler;
         this.failureHandler = failureHandler;
-        // Captured on the event-loop context of the incoming HTTP request, so ack/nack always
-        // dispatch back to a valid Vert.x context, whichever thread ultimately triggers them.
-        this.context = DaprVertxContext.capture();
+        // Created on the Vert.x context of the incoming HTTP request. Reusing that (duplicated) context
+        // keeps request-scoped data, such as the tracing information sent by the sidecar, attached to
+        // the message. ContextOperator dispatches the message downstream on this context.
+        Context context = DaprVertxContext.current();
+        Metadata messageMetadata = Metadata.from(metadata);
+        this.metadata = context == null ? messageMetadata : messageMetadata.with(new LocalContextMetadata(context));
     }
 
     @Override
@@ -32,18 +38,23 @@ public class DaprMessage<T> implements Message<T> {
     }
 
     @Override
+    public Metadata getMetadata() {
+        return metadata;
+    }
+
+    @Override
     public Supplier<CompletionStage<Void>> getAck() {
-        return () -> runOnMessageContext(successHandler);
+        return () -> completeOnMessageContext(successHandler);
     }
 
     @Override
     public Function<Throwable, CompletionStage<Void>> getNack() {
-        return error -> runOnMessageContext(() -> failureHandler.accept(error));
+        return error -> completeOnMessageContext(() -> failureHandler.accept(error));
     }
 
-    private CompletionStage<Void> runOnMessageContext(Runnable action) {
+    private CompletionStage<Void> completeOnMessageContext(Runnable action) {
         CompletableFuture<Void> future = new CompletableFuture<>();
-        DaprVertxContext.runOnContext(context, () -> {
+        runOnMessageContext(() -> {
             try {
                 action.run();
                 future.complete(null);

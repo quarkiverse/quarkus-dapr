@@ -13,7 +13,6 @@ import org.eclipse.microprofile.reactive.streams.operators.ReactiveStreams;
 import org.eclipse.microprofile.reactive.streams.operators.SubscriberBuilder;
 
 import io.dapr.client.DaprClient;
-import io.dapr.client.DaprClientBuilder;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.reactive.messaging.annotations.ConnectorAttribute;
 import mutiny.zero.flow.adapters.AdaptersToReactiveStreams;
@@ -29,7 +28,9 @@ public class DaprConnector implements IncomingConnectorFactory, OutgoingConnecto
     @Inject
     ReactiveDaprHandlerBean handler;
 
-    DaprClient daprClient = new DaprClientBuilder().build();
+    // Client produced by the core extension: configured through quarkus.dapr.* and closed on shutdown.
+    @Inject
+    DaprClient daprClient;
 
     @Override
     public PublisherBuilder<DaprMessage<?>> getPublisherBuilder(Config config) {

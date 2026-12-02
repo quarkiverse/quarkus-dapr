@@ -26,8 +26,9 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>io.dapr</groupId>
-            <artifactId>dapr-sdk</artifactId>
+            <groupId>io.quarkiverse.dapr</groupId>
+            <artifactId>quarkus-dapr</artifactId>
+            <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>io.quarkus</groupId>

@@ -24,28 +24,21 @@ import org.reactivestreams.Subscriber;
 
 import io.quarkus.arc.deployment.AdditionalBeanBuildItem;
 import io.quarkus.arc.deployment.BeanArchiveIndexBuildItem;
+import io.quarkus.deployment.IsDevelopment;
 import io.quarkus.deployment.annotations.BuildProducer;
 import io.quarkus.deployment.annotations.BuildStep;
-import io.quarkus.deployment.annotations.Consume;
-import io.quarkus.deployment.annotations.ExecutionTime;
-import io.quarkus.deployment.annotations.Record;
-import io.quarkus.deployment.builditem.CombinedIndexBuildItem;
 import io.quarkus.deployment.builditem.FeatureBuildItem;
 import io.quarkus.deployment.builditem.nativeimage.ReflectiveClassBuildItem;
 import io.quarkus.reactive.messaging.dapr.DaprConfig;
 import io.quarkus.reactive.messaging.dapr.DaprConnector;
+import io.quarkus.reactive.messaging.dapr.DaprIncomingRoutes;
+import io.quarkus.reactive.messaging.dapr.DaprPayloadConverter;
 import io.quarkus.reactive.messaging.dapr.ReactiveDaprHandlerBean;
-import io.quarkus.reactive.messaging.dapr.RouteFunction;
 import io.quarkus.reactive.messaging.dapr.config.ConfigReader;
-import io.quarkus.reactive.messaging.dapr.runtime.ReactiveDaprRecorder;
-import io.quarkus.vertx.http.deployment.BodyHandlerBuildItem;
-import io.quarkus.vertx.http.deployment.RouteBuildItem;
 import io.quarkus.vertx.http.deployment.devmode.NotFoundPageDisplayableEndpointBuildItem;
 import io.smallrye.mutiny.Multi;
-import io.vertx.core.Handler;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
-import io.vertx.ext.web.RoutingContext;
 
 public class ReactiveMessagingDaprProcessor {
 
@@ -70,34 +63,22 @@ public class ReactiveMessagingDaprProcessor {
     @BuildStep
     void addBeans(BuildProducer<AdditionalBeanBuildItem> additionalBeans) {
         additionalBeans.produce(
-                new AdditionalBeanBuildItem(DaprConnector.class, ReactiveDaprHandlerBean.class, ConfigReader.class));
+                new AdditionalBeanBuildItem(DaprConnector.class, ReactiveDaprHandlerBean.class, ConfigReader.class,
+                        DaprIncomingRoutes.class));
+        // Looked up programmatically by SmallRye Reactive Messaging
+        additionalBeans.produce(AdditionalBeanBuildItem.unremovableOf(DaprPayloadConverter.class));
     }
 
-    @BuildStep
+    /**
+     * Lists the channel routes on the dev mode not found page. The routes are created from the runtime configuration,
+     * but in dev mode the application is rebuilt when its configuration changes, so the build time values match.
+     */
+    @BuildStep(onlyIf = IsDevelopment.class)
     void produceNotFoundPages(BuildProducer<NotFoundPageDisplayableEndpointBuildItem> pages) {
-        List<DaprConfig> configs = ConfigReader.readIncomingHttpConfigs();
-        configs.stream().map(DaprConfig::path).distinct().forEach(s -> {
-            pages.produce(new NotFoundPageDisplayableEndpointBuildItem(s, "Dapr PubSub Subscription"));
-        });
-    }
-
-    @BuildStep
-    @Consume(CombinedIndexBuildItem.class)
-    @Record(ExecutionTime.RUNTIME_INIT)
-    void generateRoutes(BuildProducer<RouteBuildItem> routes, ReactiveDaprRecorder recorder,
-            BodyHandlerBuildItem bodyHandler) {
-        List<DaprConfig> daprConfigs = ConfigReader.readIncomingHttpConfigs();
-
-        if (!daprConfigs.isEmpty()) {
-            Handler<RoutingContext> httpHandler = recorder.createHttpHandler();
-            daprConfigs.stream().map(DaprConfig::path).distinct().forEach(path -> {
-                routes.produce(
-                        RouteBuildItem.builder().routeFunction(path, new RouteFunction(path, bodyHandler.getHandler()))
-                                .handler(bodyHandler.getHandler()).build());
-
-                routes.produce(RouteBuildItem.builder().routeFunction(path, new RouteFunction(path, httpHandler)).build());
-            });
-        }
+        ConfigReader.findIncomingHttpConfigs().stream()
+                .map(DaprConfig::path)
+                .distinct()
+                .forEach(path -> pages.produce(new NotFoundPageDisplayableEndpointBuildItem(path, "Dapr PubSub Subscription")));
     }
 
     @BuildStep
@@ -118,13 +99,13 @@ public class ReactiveMessagingDaprProcessor {
                 if (type.kind() == Type.Kind.PARAMETERIZED_TYPE && (typeName.equals(PUBLISHER_BUILDER) || typeName.equals(
                         PUBLISHER) || typeName.equals(MULTI))) {
                     List<Type> arguments = type.asParameterizedType().arguments();
-                    if (arguments.size() > 0) {
+                    if (!arguments.isEmpty()) {
                         collectPayloadType(payloadClasses, arguments.get(0));
                     }
                 } else {
                     collectPayloadType(payloadClasses, type);
                 }
-            } else if (parameters.size() == 0) {
+            } else if (parameters.isEmpty()) {
                 // @Incoming method can also return a Subscriber[Builder] or Processor[Builder] for message payloads:
                 Type returnType = methodInfo.returnType();
                 if ((returnType.name().equals(SUBSCRIBER_BUILDER) || returnType.name().equals(PROCESSOR_BUILDER)
@@ -132,17 +113,20 @@ public class ReactiveMessagingDaprProcessor {
                         && returnType.kind() == Type.Kind.PARAMETERIZED_TYPE) {
                     ParameterizedType parameterizedType = returnType.asParameterizedType();
                     List<Type> arguments = parameterizedType.arguments();
-                    if (arguments.size() > 0) {
+                    if (!arguments.isEmpty()) {
                         collectPayloadType(payloadClasses, arguments.get(0));
                     }
                 }
             }
         }
 
-        payloadClasses.removeAll(
-                asList(JSON_OBJECT.toString(), OBJECT.toString(), JSON_ARRAY.toString(), STRING.toString()));
+        asList(JSON_OBJECT.toString(), OBJECT.toString(), JSON_ARRAY.toString(), STRING.toString()).forEach(
+                payloadClasses::remove);
 
-        reflectiveClasses.produce(new ReflectiveClassBuildItem(true, false, payloadClasses.toArray(new String[] {})));
+        reflectiveClasses.produce(ReflectiveClassBuildItem.builder(payloadClasses.toArray(new String[] {}))
+                .methods(true)
+                .fields(false)
+                .build());
     }
 
     private void collectPayloadType(Set<String> payloadClasses, Type type) {
