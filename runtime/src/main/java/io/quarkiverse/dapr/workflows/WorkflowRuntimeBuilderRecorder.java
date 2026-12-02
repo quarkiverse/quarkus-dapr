@@ -9,6 +9,7 @@ import jakarta.enterprise.inject.Any;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.dapr.config.Properties;
 import io.dapr.durabletask.TaskActivity;
 import io.dapr.durabletask.TaskActivityFactory;
 import io.dapr.durabletask.TaskOrchestration;
@@ -45,7 +46,7 @@ public class WorkflowRuntimeBuilderRecorder {
             Map<String, Boolean> workflowIsLatest,
             Map<String, String> activityNames) {
 
-        WorkflowRuntimeBuilder builder = new WorkflowRuntimeBuilder();
+        WorkflowRuntimeBuilder builder = new WorkflowRuntimeBuilder(Arc.container().instance(Properties.class).get());
 
         for (String workflow : workflows) {
             ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
@@ -134,7 +135,7 @@ public class WorkflowRuntimeBuilderRecorder {
      * initialized. Bridges the Quarkus CDI OpenTelemetry bean to
      * GlobalOpenTelemetry so the Dapr SDK and WorkflowTracing get a real tracer.
      */
-    public void startRuntime(ShutdownContext shutdownContext, boolean isDevOrTest) {
+    public void startRuntime(ShutdownContext shutdownContext) {
         // Quarkus manages the OpenTelemetry SDK instance via CDI and does NOT call
         // GlobalOpenTelemetry.set(). Both WorkflowTracing and the Dapr SDK's
         // DurableTaskGrpcWorker read from GlobalOpenTelemetry, so we must bridge
@@ -162,11 +163,12 @@ public class WorkflowRuntimeBuilderRecorder {
 
         runtime.start(false);
 
-        if (!isDevOrTest) {
-            shutdownContext.addShutdownTask(() -> {
-                LOG.info("Closing Dapr Workflow runtime resources. This may take a while.");
-                runtime.close();
-            });
-        }
+        // The Dapr SDK keeps the runtime in a static field that survives a dev mode restart,
+        // and build() keeps returning it while it is open. It must be closed on every shutdown,
+        // otherwise the next start reuses the previous runtime and its stale activity beans.
+        shutdownContext.addShutdownTask(() -> {
+            LOG.info("Closing Dapr Workflow runtime resources. This may take a while.");
+            runtime.close();
+        });
     }
 }
