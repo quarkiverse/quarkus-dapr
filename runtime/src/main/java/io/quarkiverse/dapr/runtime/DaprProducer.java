@@ -16,6 +16,7 @@ import io.dapr.config.Properties;
 import io.dapr.workflows.client.DaprWorkflowClient;
 import io.quarkiverse.dapr.config.DaprConfig;
 import io.quarkiverse.dapr.config.DaprRuntimeConfig;
+import io.quarkiverse.dapr.core.DaprRuntime;
 import io.quarkiverse.dapr.core.SyncDaprClient;
 import io.quarkiverse.dapr.serializer.JacksonDaprObjectSerializer;
 import io.quarkus.arc.DefaultBean;
@@ -91,6 +92,10 @@ public class DaprProducer {
     void initActorRuntime(@Observes @Priority(Interceptor.Priority.PLATFORM_BEFORE) StartupEvent ev,
             Properties properties) {
         ActorRuntime.getInstance(properties);
+    }
+
+    void clearSubscribedTopics(@Observes ShutdownEvent ev) {
+        DaprRuntime.getInstance().clearSubscribedTopics();
     }
 
     void onStop(@Observes ShutdownEvent ev, DaprClient client) {
