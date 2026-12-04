@@ -58,7 +58,7 @@ public class WorkflowRuntimeBuilderRecorder {
                 String version = workflowVersions.getOrDefault(workflow, "");
                 Boolean isLatest = workflowIsLatest.get(workflow);
 
-                String name = customName != null ? customName : workflow;
+                String name = customName != null ? customName : canonicalName(aClass);
                 registerOrchestration(builder, name, version, isLatest, w);
             } catch (ClassNotFoundException e) {
                 throw new RuntimeException("Unable to register the Workflow called " + workflow, e);
@@ -73,7 +73,7 @@ public class WorkflowRuntimeBuilderRecorder {
 
                 String customName = activityNames.get(workflowActivity);
 
-                String name = customName != null ? customName : workflowActivity;
+                String name = customName != null ? customName : canonicalName(aClass);
                 registerActivity(builder, name, wa, aClass);
 
             } catch (ClassNotFoundException e) {
@@ -87,6 +87,17 @@ public class WorkflowRuntimeBuilderRecorder {
                 return builder;
             }
         };
+    }
+
+    /**
+     * The default registration name must be the canonical name, because the Dapr SDK looks
+     * workflows and activities up by {@code Class#getCanonicalName()}
+     * (e.g. {@code DaprWorkflowClient.scheduleNewWorkflow(Class)}). The canonical name of a
+     * nested (static inner) class differs from its binary name, which Jandex produces.
+     */
+    private static String canonicalName(Class<?> clazz) {
+        String canonicalName = clazz.getCanonicalName();
+        return canonicalName != null ? canonicalName : clazz.getName();
     }
 
     private static void registerOrchestration(WorkflowRuntimeBuilder builder,
