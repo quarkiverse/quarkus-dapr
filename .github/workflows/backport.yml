@@ -1,0 +1,126 @@
+name: Backport
+
+# Comment "/backport <branch> [<branch>...]" on a merged pull request to cherry-pick it
+# onto the given branches and open one pull request per branch, e.g. "/backport 2.x".
+
+on:
+  issue_comment:
+    types: [ created ]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  backport:
+    name: Backport
+    if: ${{ github.event.issue.pull_request && startsWith(github.event.comment.body, '/backport') }}
+    runs-on: ubuntu-latest
+    env:
+      # Pull requests opened with the GITHUB_TOKEN don't trigger the Build workflow,
+      # set a BACKPORT_TOKEN secret (PAT or GitHub App token) to get CI on the backport pull requests.
+      GH_TOKEN: ${{ secrets.BACKPORT_TOKEN || secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+      COMMENT_BODY: ${{ github.event.comment.body }}
+      COMMENTER: ${{ github.event.comment.user.login }}
+    steps:
+      - name: Check permissions and parse the command
+        id: command
+        run: |
+          permission=$(gh api "repos/$REPO/collaborators/$COMMENTER/permission" --jq .permission)
+          if [[ "$permission" != "admin" && "$permission" != "maintain" && "$permission" != "write" ]]; then
+            gh api "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=-1 > /dev/null
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "@$COMMENTER only users with write access can backport pull requests."
+            exit 1
+          fi
+
+          # only the first line is the command, the branches are validated as plain git ref names
+          branches=$(head -n 1 <<< "$COMMENT_BODY" | sed -E 's/^\/backport[[:space:]]*//')
+          if [[ -z "$branches" ]]; then
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "Usage: \`/backport <branch> [<branch>...]\`"
+            exit 1
+          fi
+          for branch in $branches; do
+            if [[ ! "$branch" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+              gh pr comment "$PR_NUMBER" --repo "$REPO" --body "Invalid branch name \`$branch\`."
+              exit 1
+            fi
+          done
+
+          if [[ "$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state)" != "MERGED" ]]; then
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "This pull request must be merged before it can be backported."
+            exit 1
+          fi
+
+          gh api "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes > /dev/null
+          echo "branches=$branches" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ env.GH_TOKEN }}
+
+      - name: Cherry-pick and open the pull requests
+        env:
+          BRANCHES: ${{ steps.command.outputs.branches }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
+          title=$(jq -r .title <<< "$pr")
+          merge_sha=$(jq -r .merge_commit_sha <<< "$pr")
+          head_sha=$(jq -r .head.sha <<< "$pr")
+          commit_count=$(jq -r .commits <<< "$pr")
+          git fetch -q origin "refs/pull/$PR_NUMBER/head"
+
+          # figure out the commits that landed on the base branch depending on how the pull request was merged
+          parent_count=$(git rev-list --parents -n 1 "$merge_sha" | wc -w)
+          if [[ "$parent_count" -gt 2 ]]; then
+            # merge commit
+            picks=("-m" "1" "$merge_sha")
+          elif [[ "$commit_count" -gt 1 && \
+                  "$(git show "$merge_sha" | git patch-id --stable | cut -d' ' -f1)" == \
+                  "$(git show "$head_sha" | git patch-id --stable | cut -d' ' -f1)" ]]; then
+            # rebase and merge, the last landed commit is the same patch as the pull request head
+            picks=($(git rev-list --reverse "$merge_sha~$commit_count..$merge_sha"))
+          else
+            # squash and merge
+            picks=("$merge_sha")
+          fi
+
+          failed=()
+          for branch in $BRANCHES; do
+            if ! git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+              failed+=("\`$branch\`: the branch does not exist")
+              continue
+            fi
+
+            backport_branch="backport-$PR_NUMBER-to-$(tr '/' '-' <<< "$branch")"
+            git checkout -q -B "$backport_branch" "origin/$branch"
+            if ! git cherry-pick -x "${picks[@]}"; then
+              git cherry-pick --abort
+              failed+=("\`$branch\`: the cherry-pick has conflicts, please backport it manually")
+              continue
+            fi
+            git push -f origin "$backport_branch"
+
+            if [[ -z "$(gh pr list --repo "$REPO" --head "$backport_branch" --base "$branch" --json number --jq '.[].number')" ]]; then
+              gh pr create --repo "$REPO" --base "$branch" --head "$backport_branch" \
+                --title "[$branch] $title" \
+                --body "Backport of #$PR_NUMBER to \`$branch\`, requested by @$COMMENTER."
+            fi
+          done
+
+          if [[ ${#failed[@]} -gt 0 ]]; then
+            gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$(printf 'Backport failed:\n'; printf -- '- %s\n' "${failed[@]}")"
+            gh api "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=confused > /dev/null
+            exit 1
+          fi
+          gh api "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=rocket > /dev/null
