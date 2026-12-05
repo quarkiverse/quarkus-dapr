@@ -34,6 +34,13 @@ public class SyncDaprClient implements AutoCloseable {
     private final DaprClient daprClient;
     private final DaprConfig config;
 
+    /**
+     * Exists only so Arc can generate the client proxy of this normal-scoped bean.
+     */
+    protected SyncDaprClient() {
+        this(null, null);
+    }
+
     public SyncDaprClient(DaprClient daprClient, DaprConfig config) {
         this.daprClient = daprClient;
         this.config = config;

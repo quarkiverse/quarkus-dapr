@@ -18,6 +18,13 @@ public class JacksonDaprObjectSerializer implements DaprObjectSerializer {
 
     private final ObjectMapper objectMapper;
 
+    /**
+     * Exists only so Arc can generate the client proxy of this normal-scoped bean.
+     */
+    protected JacksonDaprObjectSerializer() {
+        this(null);
+    }
+
     public JacksonDaprObjectSerializer(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
     }
