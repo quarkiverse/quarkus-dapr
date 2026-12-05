@@ -13,12 +13,16 @@ import io.dapr.client.DaprClient;
 import io.dapr.client.DaprClientBuilder;
 import io.dapr.config.Properties;
 import io.dapr.workflows.client.DaprWorkflowClient;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Tracer;
 import io.quarkiverse.dapr.config.DaprConfig;
 import io.quarkiverse.dapr.config.DaprRuntimeConfig;
 import io.quarkiverse.dapr.core.DaprRuntime;
 import io.quarkiverse.dapr.core.SyncDaprClient;
 import io.quarkiverse.dapr.serializer.JacksonDaprObjectSerializer;
+import io.quarkus.arc.Arc;
 import io.quarkus.arc.DefaultBean;
+import io.quarkus.arc.InstanceHandle;
 import io.quarkus.arc.Unremovable;
 import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.runtime.Startup;
@@ -51,7 +55,18 @@ public class DaprProducer {
     @Singleton
     @Unremovable
     public DaprWorkflowClient getDaprWorkflowClient(Properties properties) {
-        return new DaprWorkflowClient(properties);
+        return new DaprWorkflowClient(properties, workflowTracer());
+    }
+
+    /**
+     * The Quarkus-managed OpenTelemetry {@link Tracer}, so the SDK's Durable Task client
+     * creates its CLIENT span inside the caller's trace and carries the parent trace
+     * context into the workflow invocation. Returns {@code null} when the application
+     * does not use quarkus-opentelemetry, keeping the SDK default (no client spans).
+     */
+    private Tracer workflowTracer() {
+        InstanceHandle<OpenTelemetry> otelHandle = Arc.container().instance(OpenTelemetry.class);
+        return otelHandle.isAvailable() ? otelHandle.get().getTracer("io.quarkiverse.dapr") : null;
     }
 
     /**
