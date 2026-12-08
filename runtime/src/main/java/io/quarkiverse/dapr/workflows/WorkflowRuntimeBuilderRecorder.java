@@ -34,10 +34,14 @@ public class WorkflowRuntimeBuilderRecorder {
 
     /**
      * Registers workflow and activity factories on a {@link WorkflowRuntimeBuilder}.
-     * This runs during RUNTIME_INIT as a synthetic bean supplier. It must NOT call
+     * Bean resolution is deferred into the returned {@link Supplier#get()} so that
+     * {@code @Singleton} workflows and activities injecting {@code RUNTIME_INIT} synthetic
+     * beans (such as {@link OpenTelemetry} via {@code DaprWorkflowClient}) are only
+     * instantiated once all {@code RUNTIME_INIT} synthetic beans have been initialized
+     * (when {@link #startRuntime(ShutdownContext)} runs). It must NOT call
      * {@code builder.build()} because that creates a {@code DurableTaskGrpcWorker}
-     * which eagerly calls {@code GlobalOpenTelemetry.get()}, and at this point the
-     * Quarkus OTel extension has not yet initialized GlobalOpenTelemetry.
+     * which eagerly calls {@code GlobalOpenTelemetry.get()}, and that must wait until
+     * {@link #startRuntime(ShutdownContext)} bridges {@code GlobalOpenTelemetry}.
      */
     public Supplier<WorkflowRuntimeBuilder> build(Set<String> workflows,
             Set<String> workflowActivityClasses,
@@ -46,44 +50,45 @@ public class WorkflowRuntimeBuilderRecorder {
             Map<String, Boolean> workflowIsLatest,
             Map<String, String> activityNames) {
 
-        WorkflowRuntimeBuilder builder = new WorkflowRuntimeBuilder(Arc.container().instance(Properties.class).get());
-
-        for (String workflow : workflows) {
-            ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
-            try {
-                Class<?> aClass = Class.forName(workflow, true, contextClassLoader);
-                Workflow w = (Workflow) Arc.container().instance(aClass, Any.Literal.INSTANCE).get();
-
-                String customName = workflowNames.get(workflow);
-                String version = workflowVersions.getOrDefault(workflow, "");
-                Boolean isLatest = workflowIsLatest.get(workflow);
-
-                String name = customName != null ? customName : canonicalName(aClass);
-                registerOrchestration(builder, name, version, isLatest, w);
-            } catch (ClassNotFoundException e) {
-                throw new RuntimeException("Unable to register the Workflow called " + workflow, e);
-            }
-        }
-
-        for (String workflowActivity : workflowActivityClasses) {
-            ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
-            try {
-                Class<?> aClass = Class.forName(workflowActivity, true, contextClassLoader);
-                WorkflowActivity wa = (WorkflowActivity) Arc.container().instance(aClass, Any.Literal.INSTANCE).get();
-
-                String customName = activityNames.get(workflowActivity);
-
-                String name = customName != null ? customName : canonicalName(aClass);
-                registerActivity(builder, name, wa, aClass);
-
-            } catch (ClassNotFoundException e) {
-                throw new RuntimeException("Unable to register the WorkflowActivity called " + workflowActivity, e);
-            }
-        }
-
         return new Supplier<WorkflowRuntimeBuilder>() {
             @Override
             public WorkflowRuntimeBuilder get() {
+                WorkflowRuntimeBuilder builder = new WorkflowRuntimeBuilder(
+                        Arc.container().instance(Properties.class).get());
+
+                for (String workflow : workflows) {
+                    ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
+                    try {
+                        Class<?> aClass = Class.forName(workflow, true, contextClassLoader);
+                        Workflow w = (Workflow) Arc.container().instance(aClass, Any.Literal.INSTANCE).get();
+
+                        String customName = workflowNames.get(workflow);
+                        String version = workflowVersions.getOrDefault(workflow, "");
+                        Boolean isLatest = workflowIsLatest.get(workflow);
+
+                        String name = customName != null ? customName : canonicalName(aClass);
+                        registerOrchestration(builder, name, version, isLatest, w);
+                    } catch (ClassNotFoundException e) {
+                        throw new RuntimeException("Unable to register the Workflow called " + workflow, e);
+                    }
+                }
+
+                for (String workflowActivity : workflowActivityClasses) {
+                    ClassLoader contextClassLoader = Thread.currentThread().getContextClassLoader();
+                    try {
+                        Class<?> aClass = Class.forName(workflowActivity, true, contextClassLoader);
+                        WorkflowActivity wa = (WorkflowActivity) Arc.container().instance(aClass, Any.Literal.INSTANCE).get();
+
+                        String customName = activityNames.get(workflowActivity);
+
+                        String name = customName != null ? customName : canonicalName(aClass);
+                        registerActivity(builder, name, wa, aClass);
+
+                    } catch (ClassNotFoundException e) {
+                        throw new RuntimeException("Unable to register the WorkflowActivity called " + workflowActivity, e);
+                    }
+                }
+
                 return builder;
             }
         };

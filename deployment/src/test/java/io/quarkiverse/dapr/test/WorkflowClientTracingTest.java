@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import org.jboss.shrinkwrap.api.ShrinkWrap;
@@ -14,6 +15,8 @@ import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import io.dapr.workflows.WorkflowActivity;
+import io.dapr.workflows.WorkflowActivityContext;
 import io.dapr.workflows.client.DaprWorkflowClient;
 import io.opentelemetry.api.OpenTelemetry;
 import io.opentelemetry.api.common.AttributeKey;
@@ -51,11 +54,24 @@ public class WorkflowClientTracingTest {
         }
     }
 
+    @Singleton
+    static class ClientInjectingActivity implements WorkflowActivity {
+
+        @Inject
+        DaprWorkflowClient client;
+
+        @Override
+        public Object run(WorkflowActivityContext ctx) {
+            return client != null ? "ok" : "missing";
+        }
+    }
+
     @RegisterExtension
     static final QuarkusExtensionTest unitTest = new QuarkusExtensionTest()
             .setArchiveProducer(() -> ShrinkWrap.create(JavaArchive.class)
-                    .addClasses(InMemorySpanExporterProducer.class))
+                    .addClasses(InMemorySpanExporterProducer.class, ClientInjectingActivity.class))
             .overrideConfigKey("quarkus.dapr.devservices.enabled", "false")
+            .overrideConfigKey("quarkus.dapr.workflow.enabled", "true")
             // Closed port, so scheduling fails fast; the SDK creates its client span
             // before the gRPC call, which is exactly what this test asserts on.
             .overrideConfigKey("quarkus.dapr.grpc-port", "50199");
@@ -119,5 +135,12 @@ public class WorkflowClientTracingTest {
         assertThat(clientSpan.getParentSpanId())
                 .as("client span must name the caller's span as parent")
                 .isEqualTo(parent.getSpanContext().getSpanId());
+    }
+
+    @Test
+    void singletonActivityCanInjectWorkflowClient() {
+        InstanceHandle<ClientInjectingActivity> activityHandle = Arc.container().instance(ClientInjectingActivity.class);
+        assertThat(activityHandle.isAvailable()).isTrue();
+        assertThat(activityHandle.get().client).isNotNull();
     }
 }
