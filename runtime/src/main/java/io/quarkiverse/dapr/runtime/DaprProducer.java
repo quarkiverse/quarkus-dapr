@@ -5,7 +5,6 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
 import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
-import jakarta.inject.Singleton;
 import jakarta.interceptor.Interceptor;
 
 import io.dapr.actors.runtime.ActorRuntime;
@@ -43,7 +42,7 @@ public class DaprProducer {
      */
     @Produces
     @DefaultBean
-    @Singleton
+    @ApplicationScoped
     @Unremovable
     public Properties daprProperties(DaprRuntimeConfig config) {
         return new Properties(DaprRuntimeConfig.toPropertyOverrides(config));
@@ -52,7 +51,7 @@ public class DaprProducer {
     @Produces
     @DefaultBean
     @Startup
-    @Singleton
+    @ApplicationScoped
     @Unremovable
     public DaprWorkflowClient getDaprWorkflowClient(Properties properties) {
         return new DaprWorkflowClient(properties, workflowTracer());
@@ -83,7 +82,7 @@ public class DaprProducer {
     @Produces
     @DefaultBean
     @Startup
-    @Singleton
+    @ApplicationScoped
     @Unremovable
     public JacksonDaprObjectSerializer jacksonDaprObjectSerializer(ObjectMapper objectMapper) {
         return new JacksonDaprObjectSerializer(objectMapper);
@@ -92,7 +91,7 @@ public class DaprProducer {
     @Produces
     @DefaultBean
     @Startup
-    @Singleton
+    @ApplicationScoped
     @Unremovable
     public DaprClient daprClient(JacksonDaprObjectSerializer serializer, DaprRuntimeConfig config) {
         return new DaprClientBuilder()
@@ -105,7 +104,7 @@ public class DaprProducer {
     @Produces
     @DefaultBean
     @Startup
-    @Singleton
+    @ApplicationScoped
     @Unremovable
     public SyncDaprClient syncDaprClient(DaprClient client, DaprConfig config) {
         return new SyncDaprClient(client, config);
