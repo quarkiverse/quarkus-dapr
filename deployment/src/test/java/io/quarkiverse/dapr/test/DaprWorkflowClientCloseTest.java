@@ -12,6 +12,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import io.dapr.workflows.client.DaprWorkflowClient;
 import io.grpc.ManagedChannel;
 import io.quarkus.arc.Arc;
+import io.quarkus.arc.ClientProxy;
 import io.quarkus.arc.InstanceHandle;
 import io.quarkus.test.QuarkusExtensionTest;
 
@@ -25,7 +26,11 @@ public class DaprWorkflowClientCloseTest {
     @Test
     void shouldCloseTheClientWhenItIsDestroyed() throws Exception {
         InstanceHandle<DaprWorkflowClient> handle = Arc.container().instance(DaprWorkflowClient.class);
-        ManagedChannel channel = grpcChannel(handle.get());
+        DaprWorkflowClient client = handle.get();
+        if (client instanceof ClientProxy) {
+            client = (DaprWorkflowClient) ((ClientProxy) client).arc_contextualInstance();
+        }
+        ManagedChannel channel = grpcChannel(client);
         assertThat(channel.isShutdown()).isFalse();
 
         // The container destroys the client when the application stops, including on live reload
